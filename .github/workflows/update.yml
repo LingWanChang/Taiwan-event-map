@@ -1,0 +1,57 @@
+# 每天自動：下載觀光署活動資料 -> 產生 events.json 和地圖網頁 -> 發布到 GitHub Pages
+name: 每日更新活動地圖
+
+on:
+  schedule:
+    # GitHub 用 UTC 時間。20:23 UTC = 台灣時間每天早上 04:23
+    - cron: "23 20 * * *"
+  workflow_dispatch:      # 在 Actions 頁面可以手動按「Run workflow」立刻執行
+  push:
+    branches: [main]      # 改了程式推上來時也會重新產生一次
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 取得程式碼
+        uses: actions/checkout@v4
+
+      - name: 安裝 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 下載政府資料並整理成 events.json
+        run: python build_events.py --report
+
+      - name: 產生網站檔案
+        run: |
+          mkdir -p site
+          python make_map.py events.json map_template.html site/index.html
+          cp events.json site/
+          cp pwa/* site/
+
+      - name: 上傳網站檔案
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: 發布到 GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
