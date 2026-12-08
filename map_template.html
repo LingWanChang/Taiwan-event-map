@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>台灣活動地圖</title>
+<!-- PWA：讓手機可以「加到主畫面」，打開時像 APP 一樣全螢幕 -->
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#e8590c">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="活動地圖">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.css">
+<style>
+:root{--brand:#e8590c;--brand-dark:#c2410c;--ink:#1f2937;--muted:#6b7280;--line:#e5e7eb;--bg:#fff}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;font:15px/1.5 "Noto Sans TC",-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;color:var(--ink)}
+body{display:flex;flex-direction:column}
+
+/* ---------- 上方控制列 ---------- */
+header{background:var(--bg);border-bottom:1px solid var(--line);padding:max(10px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) 8px max(12px,env(safe-area-inset-left));z-index:1000;box-shadow:0 2px 6px rgba(0,0,0,.06)}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+h1{font-size:17px;margin:0 auto 0 0}
+.year{display:flex;align-items:center;gap:4px;font-weight:700;font-size:18px}
+.year button{width:32px;height:32px;border:1px solid var(--line);background:#fff;border-radius:8px;cursor:pointer;font-size:16px}
+.year button:disabled{opacity:.3;cursor:default}
+.mode{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.mode button{border:0;background:#fff;padding:6px 10px;cursor:pointer;font-size:14px}
+.mode button.on{background:var(--ink);color:#fff}
+.months{display:flex;gap:6px;overflow-x:auto;padding:8px 0 2px;scrollbar-width:none}
+.months::-webkit-scrollbar{display:none}
+.months button{flex:none;min-width:52px;height:36px;padding:0 10px;border:1px solid var(--line);border-radius:18px;background:#fff;cursor:pointer;font-size:14px;color:var(--ink)}
+.months button.on{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:700}
+.months button:disabled{color:#c4c4c4;cursor:default;background:#fafafa}
+.months .yr{flex:none;align-self:center;font-weight:700;font-size:14px;color:var(--muted);padding:0 2px 0 6px}
+.months .yr:first-child{padding-left:0}
+.months button small{font-size:11px;opacity:.8;margin-left:3px}
+.status{font-size:13px;color:var(--muted);margin-top:4px}
+
+/* ---------- 地圖 ---------- */
+#map{flex:1;min-height:0}
+.dot{width:16px;height:16px;border-radius:50%;background:var(--brand);border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4)}
+.dot.multi{width:24px;height:24px;display:grid;place-items:center;color:#fff;font:700 12px/1 sans-serif;background:var(--brand-dark)}
+.cluster{border-radius:50%;background:rgba(232,89,12,.25);display:grid;place-items:center}
+.cluster span{width:calc(100% - 8px);height:calc(100% - 8px);border-radius:50%;background:var(--brand);color:#fff;display:grid;place-items:center;font:700 13px/1 sans-serif}
+.dot.ended{background:#9ca3af}
+.ev .tag{display:inline-block;font-size:11px;padding:1px 6px;border-radius:4px;background:#e5e7eb;color:#4b5563;margin-left:6px;vertical-align:2px;font-weight:400}
+.ev.ended h3,.ev.ended .when{color:#6b7280}
+.me{width:16px;height:16px;border-radius:50%;background:#2563eb;border:3px solid #fff;box-shadow:0 0 0 6px rgba(37,99,235,.25)}
+.locate{position:absolute;right:12px;bottom:calc(24px + env(safe-area-inset-bottom));z-index:900;width:44px;height:44px;border-radius:50%;border:0;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.25);font-size:20px;cursor:pointer}
+
+/* ---------- 資訊卡 ---------- */
+.leaflet-popup-content{margin:12px 14px;width:270px!important;max-height:340px;overflow-y:auto}
+.ev+.ev{border-top:1px solid var(--line);margin-top:10px;padding-top:10px}
+.ev img{width:100%;height:120px;object-fit:cover;border-radius:6px;background:#f3f4f6;display:block;margin-bottom:6px}
+.ev h3{font-size:15px;margin:0 0 4px;line-height:1.35}
+.ev p{margin:2px 0;font-size:13px;color:#374151}
+.ev .when{color:var(--brand-dark);font-weight:700}
+.ev .btns{display:flex;gap:6px;margin-top:8px}
+.ev .btns a{flex:1;text-align:center;padding:6px 0;border-radius:6px;font-size:13px;text-decoration:none;border:1px solid var(--line);color:var(--ink)}
+.ev .btns a.primary{background:var(--brand);border-color:var(--brand);color:#fff}
+.ev .disclaimer{font-size:11px;color:var(--muted);margin-top:6px}
+.multihead{font-size:12px;color:var(--muted);margin-bottom:6px}
+.warn{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:950;width:min(320px,86vw);background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 16px;box-shadow:0 4px 16px rgba(0,0,0,.15);font-size:14px;line-height:1.6}
+.warn[hidden]{display:none}
+.note{position:absolute;left:12px;bottom:24px;z-index:900;background:rgba(255,255,255,.92);border-radius:8px;padding:4px 8px;font-size:12px;color:var(--muted)}
+</style>
+</head>
+<body>
+<header>
+  <div class="row">
+    <h1>台灣活動地圖</h1>
+  </div>
+  <div class="months" id="months"></div>
+  <div class="status" id="status"></div>
+</header>
+<div id="map"></div>
+<button class="locate" id="locate" title="移到我的位置" aria-label="移到我的位置">◎</button>
+<div class="note" id="note"></div>
+<div class="warn" id="tileWarn" hidden>地圖底圖載入不了。如果你是在 Claude 的預覽畫面裡開的，請下載 map.html 後，用 Chrome 或 Safari 直接打開。</div>
+
+<script id="data" type="application/json">__EVENTS_JSON__</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/leaflet.markercluster.js"></script>
+<script>
+{
+  // ===== 資料 =====
+  const DATA = JSON.parse(document.getElementById('data').textContent);
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  // 查詢範圍（和 build_events.py 的規則一樣）：今年 1/1 ~ 今年 12/31；
+  // 本月往後 3 個月會跨到明年的話（10、11、12 月），延長到明年 3/31
+  // APP 端用「今天」重算一次，這樣 JSON 晚幾天才打開也不會錯
+  const MONTHS_AHEAD = 3;
+  const RANGE_START = new Date(today.getFullYear(), 0, 1);
+  const RANGE_END = today.getMonth() + 1 + MONTHS_AHEAD > 12
+    ? new Date(today.getFullYear() + 1, MONTHS_AHEAD, 0, 23, 59, 59)      // 明年 3/31
+    : new Date(today.getFullYear(), 11, 31, 23, 59, 59);                  // 今年 12/31
+  const events = DATA.events.map(e => ({ ...e, s: new Date(e.start || e.end), t: new Date(e.end) }))
+                            .filter(e => e.t >= RANGE_START && e.s <= RANGE_END)
+                            .map(e => ({ ...e, ended: e.t < today }));
+
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const md = d => `${d.getMonth() + 1}/${d.getDate()}`;
+  const fmtRange = e => {
+    const sameYear = e.s.getFullYear() === e.t.getFullYear();
+    const a = (sameYear ? '' : e.s.getFullYear() + '/') + md(e.s);
+    const b = (sameYear ? '' : e.t.getFullYear() + '/') + md(e.t);
+    return a === b ? `${e.s.getFullYear()}/${a}` : `${sameYear ? e.s.getFullYear() + '/' : ''}${a} – ${b}`;
+  };
+
+  // ===== 狀態 =====
+  // 預設顯示「今天所在的年、月」
+  const state = { year: today.getFullYear(), month: today.getMonth() };   // month: 0-11
+
+  // ===== 地圖 =====
+  const TAIWAN = [[21.85, 118.2], [26.4, 122.1]];
+  const map = L.map('map', { zoomControl: true, minZoom: 6 }).fitBounds([[21.9, 119.9], [25.35, 122.0]]);
+  // 底圖：依序嘗試，某一家載入失敗就自動換下一家。正式上線時換成有金鑰的圖磚服務
+  const TILES = [
+    // CARTO 現在會回傳「API KEY REQUIRED」的淡色圖片（載入成功但幾乎全白），所以不用
+    ['https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+     { attribution: '&copy; OpenStreetMap contributors' }],
+    ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+     { attribution: 'Tiles &copy; Esri' }],
+  ];
+  let tileIdx = 0, tileLayer = null;
+  function useTiles(i) {
+    if (tileLayer) tileLayer.remove();
+    let ok = 0, bad = 0;
+    tileLayer = L.tileLayer(TILES[i][0], { maxZoom: 19, ...TILES[i][1] })
+      .on('tileload', () => { ok++; document.getElementById('tileWarn').hidden = true; })
+      .on('tileerror', () => {
+        bad++;
+        if (ok === 0 && bad >= 4) {
+          if (i + 1 < TILES.length) useTiles(i + 1);
+          else document.getElementById('tileWarn').hidden = false;
+        }
+      })
+      .addTo(map);
+    tileIdx = i;
+  }
+  // 直接雙擊開檔（file://）時，OpenStreetMap 會因為沒有來源網址而回傳 403，所以改用 Esri；
+  // 用 python -m http.server 開（http://localhost）時才用 OpenStreetMap（中文地名）
+  useTiles(location.protocol === 'file:' ? 1 : 0);
+
+  // 聚合：圓圈上的數字是「活動數」，不是點數（同一地點可能有多場）
+  const cluster = L.markerClusterGroup({
+    showCoverageOnHover: false, maxClusterRadius: 50,
+    iconCreateFunction: c => {
+      const n = c.getAllChildMarkers().reduce((sum, m) => sum + m.options.count, 0);
+      const size = n < 10 ? 36 : n < 50 ? 44 : 52;
+      return L.divIcon({ html: `<span>${n}</span>`, className: 'cluster', iconSize: [size, size] });
+    }
+  }).addTo(map);
+
+  // ===== 期間篩選：活動期間和選取區間有重疊就顯示 =====
+  function period(y = state.year, m = state.month) {
+    return { from: new Date(y, m, 1), to: new Date(y, m + 1, 0, 23, 59, 59) };
+  }
+  // 月份列：查詢範圍內的每個月，例如 2026/1 ~ 2027/3
+  const MONTH_LIST = [];
+  for (let d = new Date(RANGE_START); d <= RANGE_END; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) {
+    MONTH_LIST.push({ y: d.getFullYear(), m: d.getMonth() });
+  }
+  const inPeriod = (e, p) => e.s <= p.to && e.t >= p.from;
+
+  function cardHTML(e) {
+    return `<div class="ev${e.ended ? ' ended' : ''}">
+      ${e.image ? `<img src="${esc(e.image)}" alt="" loading="lazy" onerror="this.remove()">` : ''}
+      <h3>${esc(e.title)}${e.ended ? '<span class="tag">已結束</span>' : ''}</h3>
+      <p class="when">${esc(fmtRange(e))}</p>
+      <p>${esc(e.address)}</p>
+      <div class="btns">
+        ${e.url ? `<a class="primary" href="${esc(e.url)}" target="_blank" rel="noopener">官網</a>` : ''}
+        <a href="${esc(e.map_url)}" target="_blank" rel="noopener">Google 地圖</a>
+      </div>
+      ${e.url ? '<p class="disclaimer">連結由主辦單位提供，內容可能尚未更新</p>' : ''}</div>`;
+  }
+
+  function render() {
+    const p = period();
+    // 還沒結束的排前面，同一個點的資訊卡也會先列進行中的活動
+    const shown = events.filter(e => inPeriod(e, p)).sort((a, b) => (a.ended - b.ended) || (a.s - b.s));
+
+    // 同一個座標的活動合成一個點
+    const groups = new Map();
+    for (const e of shown) {
+      const k = e.lat.toFixed(5) + ',' + e.lng.toFixed(5);
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(e);
+    }
+    cluster.clearLayers();
+    const markers = [];
+    for (const list of groups.values()) {
+      const n = list.length;
+      const icon = L.divIcon({
+        className: '',
+        html: `<div class="dot${n > 1 ? ' multi' : ''}${list.every(e => e.ended) ? ' ended' : ''}">${n > 1 ? n : ''}</div>`,
+        iconSize: n > 1 ? [24, 24] : [16, 16]
+      });
+      const m = L.marker([list[0].lat, list[0].lng], { icon, count: n, title: list[0].title });
+      m.bindPopup((n > 1 ? `<div class="multihead">這個地點有 ${n} 場活動</div>` : '') + list.map(cardHTML).join(''),
+                  { maxWidth: 300, autoPanPadding: [20, 60] });
+      markers.push(m);
+    }
+    cluster.addLayers(markers);
+
+    const label = `${state.year} 年 ${state.month + 1} 月`;
+    const endedCnt = shown.filter(e => e.ended).length;
+    document.getElementById('status').textContent = !shown.length ? `${label}：目前沒有活動資料`
+      : `${label}：共 ${shown.length} 場活動、${groups.size} 個地點` + (endedCnt ? `（其中 ${endedCnt} 場已結束，灰色顯示）` : '');
+    drawControls();
+  }
+
+  // ===== 月份列：一整條可以左右滑，跨年的地方插年份標籤 =====
+  const box = document.getElementById('months');
+  box.innerHTML = MONTH_LIST.map(({ y, m }, i) => {
+    const cnt = events.filter(e => inPeriod(e, period(y, m))).length;
+    const yearTag = (i === 0 || m === 0) ? `<span class="yr">${y}</span>` : '';
+    return `${yearTag}<button data-y="${y}" data-m="${m}">${m + 1}月<small>${cnt}</small></button>`;
+  }).join('');
+
+  function drawControls() {
+    box.querySelectorAll('button').forEach(b =>
+      b.classList.toggle('on', +b.dataset.y === state.year && +b.dataset.m === state.month));
+  }
+  function centerSelected() {
+    const on = box.querySelector('.on');
+    if (on) box.scrollLeft = on.offsetLeft - box.offsetLeft - box.clientWidth / 2 + on.offsetWidth / 2;
+  }
+
+  box.addEventListener('click', ev => {
+    const b = ev.target.closest('button'); if (!b) return;
+    state.year = +b.dataset.y; state.month = +b.dataset.m; render();
+  });
+
+  // ===== 定位：有位置就放大到所在城市，沒有就顯示全台 =====
+  let meMarker = null;
+  const note = document.getElementById('note');
+  function locate(fromButton) {
+    if (!navigator.geolocation) { note.textContent = '這個瀏覽器不支援定位，顯示全台'; return; }
+    note.textContent = '取得位置中…';
+    navigator.geolocation.getCurrentPosition(pos => {
+      const ll = [pos.coords.latitude, pos.coords.longitude];
+      const inTaiwan = L.latLngBounds(TAIWAN).contains(ll);
+      if (meMarker) meMarker.remove();
+      meMarker = L.marker(ll, { icon: L.divIcon({ className: '', html: '<div class="me"></div>', iconSize: [16, 16] }), zIndexOffset: 1000 }).addTo(map);
+      if (inTaiwan) { map.setView(ll, 11); note.textContent = ''; }
+      else note.textContent = '你目前不在台灣範圍內，顯示全台';
+    }, () => {
+      note.textContent = fromButton ? '無法取得位置（可能沒有開啟定位權限）' : '未取得位置，顯示全台';
+    }, { timeout: 8000, maximumAge: 600000 });
+  }
+  document.getElementById('locate').onclick = () => locate(true);
+
+  render();
+  centerSelected();          // 打開時把本月捲到中間
+  locate(false);
+  if (DATA.source_updated_at) {
+    map.attributionControl.addAttribution(`活動資料：交通部觀光署（${DATA.source_updated_at.slice(0, 10)} 更新）`);
+  }
+
+  // PWA：放在網站上（https）時註冊 Service Worker；直接開本機檔案時不需要
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+}
+</script>
+</body>
+</html>
